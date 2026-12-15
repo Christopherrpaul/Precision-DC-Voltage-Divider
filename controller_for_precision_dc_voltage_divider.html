@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controller for Precision DC Voltage Divider</title>
+<style>
+  :root { color-scheme: light; font-family: Segoe UI, Arial, sans-serif; }
+  body { margin: 0; padding: 24px; background: #f3f5f8; color: #17202a; }
+  main { max-width: 1200px; margin: auto; }
+  .dashboard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+  .dashboard > section { margin: 0; min-width: 0; }
+  .dashboard > section:nth-of-type(2) { display: flex; flex-direction: column; }
+  #validation { margin-top: auto; padding-top: 12px; }
+  .connection, .activity { grid-column: 1 / -1; }
+  .connection-help { margin: 12px 0 0; padding: 12px 14px; background: #f2f6fa; border-radius: 7px; color: #34495e; line-height: 1.5; }
+  .connection-help ol { margin: 6px 0 0; padding-left: 22px; }
+  dialog { width: min(520px, calc(100% - 40px)); border: 1px solid #aeb9c6; border-radius: 10px; padding: 22px; box-shadow: 0 18px 60px #0005; }
+  dialog::backdrop { background: #17202a88; }
+  dialog h2 { margin-top: 0; }
+  dialog select { width: 100%; padding: 10px; margin: 8px 0 14px; font: inherit; }
+  .dialog-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+  @media (max-width: 850px) { .dashboard { grid-template-columns: minmax(0, 1fr); } .connection, .activity { grid-column: auto; } }
+  @media (max-width: 520px) { body { padding: 12px; } section { padding: 14px; } }
+  h1 { margin: 0 0 8px; font-size: 1.65rem; }
+  .sub { color: #536273; margin: 0 0 20px; }
+  section { background: white; border: 1px solid #d7dee7; border-radius: 10px;
+            padding: 18px; margin: 14px 0; }
+  h2 { font-size: 1.08rem; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  button { border: 0; border-radius: 6px; padding: 10px 15px; font-weight: 600;
+           cursor: pointer; background: #175ea8; color: white; }
+  button.secondary { background: #526273; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input { font: inherit; padding: 10px; border: 1px solid #aeb9c6; border-radius: 6px; }
+  input[type=text] { width: 170px; text-transform: uppercase; letter-spacing: .18em; }
+  input[type=number] { width: 170px; }
+  .status { display: inline-block; padding: 5px 9px; border-radius: 5px;
+            background: #e8edf2; color: #34495e; font-weight: 600; }
+  .status.ok { background: #e1f3e8; color: #176437; }
+  .status.bad { background: #fde8e7; color: #982c25; }
+  .hint { color: #596777; font-size: .92rem; line-height: 1.45; }
+  #received { font: 700 2rem Consolas, monospace; letter-spacing: .22em;
+              min-height: 2.4rem; padding: 10px; background: #101923; color: #8ef0ad;
+              border-radius: 6px; overflow-wrap: anywhere; }
+  .diaggrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px; }
+  .diag { background:#eef3f8; border-radius:6px; padding:10px; }
+  .diag strong { display:block; font:600 .78rem Segoe UI,Arial,sans-serif; color:#596777; }
+  .diag span { display:block; font:700 1.15rem Consolas,monospace; margin-top:4px; overflow-wrap:anywhere; }
+  .diag span.pwm-count { font-size:.94rem; font-family:Consolas,monospace; font-weight:700; white-space:nowrap; overflow-wrap:normal; letter-spacing:-.04em; }
+  #partial { font:700 1.2rem Consolas,monospace; color:#9a5b00; }
+  #receiveDiagnostics.sync-error-mode .diaggrid > .diag:nth-child(n+7) { align-self:stretch; }
+  #receiveDiagnostics.sync-error-mode #responseStatus { color:#982c25; font:700 .96rem Segoe UI,Arial,sans-serif; line-height:1.3; letter-spacing:normal; }
+  #syncErrorDetail { display:none; margin-top:7px; color:#982c25; font:600 .78rem/1.35 Segoe UI,Arial,sans-serif; overflow-wrap:anywhere; }
+  #receiveDiagnostics.sync-error-mode #syncErrorDetail { display:block; }
+  .diag-footer { display:flex; flex-direction:column-reverse; align-items:flex-start; gap:10px; margin-top:12px; }
+  .diag-footer .hint { margin:0; }
+  #receiveDiagnostics.sync-error-mode .diag-footer { flex-direction:row; align-items:center; gap:12px; }
+  #receiveDiagnostics.sync-error-mode .diag-footer .hint { flex:1; min-width:0; font-size:.76rem; line-height:1.25; }
+  @media (max-width:520px) { #receiveDiagnostics.sync-error-mode .diag-footer { align-items:flex-start; } }
+  #log { height: 230px; overflow: auto; white-space: pre-wrap; background: #101923;
+         color: #dce7f2; padding: 12px; border-radius: 6px;
+         font: .86rem Consolas, monospace; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .voltage-row { display:flex; flex-wrap:wrap; gap:10px; margin:62px 0 22px 14px; }
+  .transmit-row { display:flex; align-items:flex-end; gap:72px; margin-left:14px; transform:translateY(-17px); }
+  .transmit-row button { margin-bottom:4px; }
+  @media (max-width: 850px) { .transmit-row { transform:none; } }
+  @media (max-width: 520px) {
+    .voltage-row { margin:28px 0 18px; }
+    .transmit-row { margin-left:0; gap:18px; flex-wrap:wrap; }
+  }
+  label { font-weight: 600; }
+  .warn { border-left: 4px solid #d28a17; padding-left: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Controller for Precision DC Voltage Divider</h1>
+  <p class="sub">USB serial test utility · 2400 baud · 8 data bits · no parity · 2 stop bits</p>
+
+  <div class="dashboard">
+  <section class="connection">
+    <h2>1. Serial connection</h2>
+    <div class="row">
+      <button id="connectBtn">Connect serial port</button>
+      <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+      <span id="status" class="status">Not connected</span>
+    </div>
+    <div id="ports" class="connection-help">
+      <strong>To connect:</strong> click <strong>Connect serial port</strong>, choose <strong>Adapter name / COM port</strong> or <strong>USB vendor / product ID</strong>, then select your adapter. The status will show <strong>Connected · 2400 8N2</strong>.
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Set output voltage or hexadecimal value</h2>
+    <div class="voltage-row">
+      <div class="field">
+        <label for="referenceVoltage">Reference Voltage</label>
+        <input id="referenceVoltage" type="number" min="0" step="any" value="5">
+      </div>
+      <div class="field">
+        <label for="outputVoltage">Output Voltage</label>
+        <input id="outputVoltage" type="number" step="any" value="2.5">
+      </div>
+    </div>
+    <div class="transmit-row">
+      <div class="field">
+        <label for="hexOutput">Transmitted hexadecimal value</label>
+        <input id="hexOutput" type="text" value="8000" maxlength="4"
+               aria-label="Four-digit transmitted hexadecimal value"
+               aria-live="polite" autocomplete="off" spellcheck="false">
+      </div>
+      <button id="sendGroupBtn" disabled>Send</button>
+    </div>
+    <p id="validation" class="hint">Enter a positive reference voltage and an output voltage from zero through the reference voltage.</p>
+  </section>
+
+  <section id="receiveDiagnostics">
+    <h2>3. Receive diagnostics</h2>
+    <div class="diaggrid">
+      <div class="diag"><strong>Total RX bytes</strong><span id="diagBytes">0</span></div>
+      <div class="diag"><strong>Complete RX groups</strong><span id="diagGroups">0</span></div>
+      <div class="diag"><strong>Last received sequence</strong><span id="lastSequence">—</span></div>
+      <div class="diag"><strong>Current partial group</strong><span id="partial">(none)</span></div>
+      <div class="diag"><strong>Last RX byte</strong><span id="lastByte">Never</span></div>
+      <div class="diag"><strong>Last group interval</strong><span id="groupInterval">—</span></div>
+      <div class="diag"><strong>Last TX response test</strong><span id="responseStatus">No test yet</span><div id="syncErrorDetail"></div></div>
+      <div class="diag"><strong>PB0 counts out of 256</strong><span id="pwmPB0" class="pwm-count">LOW 0 · HIGH 256</span></div>
+      <div class="diag"><strong>PB1 counts out of 256</strong><span id="pwmPB1" class="pwm-count">LOW 0 · HIGH 256</span></div>
+    </div>
+    <div class="diag-footer">
+      <button id="resetDiagBtn" class="secondary">Reset diagnostics</button>
+      <p id="diagHelp" class="hint">The browser reports when bytes are delivered to JavaScript, not the exact electrical arrival times. USB buffering can combine bytes into one receive chunk.</p>
+    </div>
+  </section>
+
+  <section class="activity">
+    <h2>4. Activity log</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="clearLogBtn" class="secondary">Clear log</button>
+    </div>
+    <div id="log" aria-live="polite"></div>
+  </section>
+  </div>
+</main>
+
+<dialog id="identificationDialog">
+  <h2>How would you like to identify the adapter?</h2>
+  <p>Choose the identification method you prefer. Both methods select the same USB-to-serial adapters; they simply display them differently.</p>
+  <div class="dialog-actions">
+    <button id="byAdapterBtn">Adapter name / COM port</button>
+    <button id="byUsbBtn" class="secondary">USB vendor / product ID</button>
+    <button id="cancelIdentificationBtn" class="secondary">Cancel</button>
+  </div>
+  <p class="hint">Choose an adapter by its displayed name / COM port or by its USB vendor / product ID.</p>
+</dialog>
+
+<dialog id="portDialog">
+  <h2>Select a serial port</h2>
+  <p class="hint">Choose the USB-to-serial adapter you want to use. The identifiers are supplied by the device. If your adapter is not listed, use “Choose another port” to open Chrome's device picker.</p>
+  <label for="authorizedPortSelect">Available serial adapters</label>
+  <select id="authorizedPortSelect"></select>
+  <div class="dialog-actions">
+    <button id="connectSelectedBtn">Connect selected port</button>
+    <button id="chooseAnotherBtn" class="secondary">Choose another port</button>
+    <button id="cancelPortBtn" class="secondary">Cancel</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const statusEl = $("status");
+  const portsEl = $("ports");
+  const logEl = $("log");
+  let port = null;
+  let reader = null;
+  let writer = null;
+  let readTask = null;
+  let keepReading = false;
+  let rxPending = [];
+  let groupCount = 0;
+  let rxByteCount = 0;
+  let lastByteAt = null;
+  let lastGroupAt = null;
+  let responseTimer = null;
+  let pendingExpected = null;
+  let pendingTxAt = null;
+
+  function log(message) {
+    const stamp = new Date().toLocaleTimeString();
+    logEl.textContent += `[${stamp}] ${message}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function setStatus(message, kind = "") {
+    statusEl.textContent = message;
+    statusEl.className = "status" + (kind ? " " + kind : "");
+  }
+  // The last-edited field determines the conversion direction.
+  let editMode = "voltage";
+
+  function referenceIsValid() {
+    const reference = Number($("referenceVoltage").value);
+    return Number.isFinite(reference) && reference > 0;
+  }
+  function calculateOutputCode() {
+    const reference = Number($("referenceVoltage").value);
+    const output = Number($("outputVoltage").value);
+    if (!Number.isFinite(reference) || reference <= 0 ||
+        !Number.isFinite(output) || output < 0 || output > reference) {
+      return { valid: false, code: null, ratio: null };
+    }
+    const ratio = output / reference;
+    const value = Math.min(65535, Math.round(ratio * 65536));
+    return {
+      valid: true,
+      code: value.toString(16).toUpperCase().padStart(4, "0"),
+      ratio
+    };
+  }
+  function calculateVoltageFromHex() {
+    const reference = Number($("referenceVoltage").value);
+    const code = $("hexOutput").value.trim();
+    if (!Number.isFinite(reference) || reference <= 0 || !/^[0-9a-fA-F]{4}$/.test(code)) {
+      return { valid: false, code: null, ratio: null, voltage: null };
+    }
+    const value = parseInt(code, 16);
+    const ratio = value / 65536;
+    return { valid: true, code: code.toUpperCase(), ratio, voltage: reference * ratio };
+  }
+  function updatePwmCounts() {
+    const code = $("hexOutput").value.trim();
+    if (!/^[0-9a-fA-F]{4}$/.test(code)) {
+      $("pwmPB0").textContent = "Unavailable";
+      $("pwmPB1").textContent = "Unavailable";
+      return;
+    }
+    const value = parseInt(code, 16);
+    const pb0Low = value & 0xFF;
+    const pb1Low = (value >> 8) & 0xFF;
+    $("pwmPB0").textContent = `LOW ${pb0Low} · HIGH ${256 - pb0Low}`;
+    $("pwmPB1").textContent = `LOW ${pb1Low} · HIGH ${256 - pb1Low}`;
+  }
+
+  function updateButtons(valid = (editMode === "hex" ? calculateVoltageFromHex().valid : calculateOutputCode().valid)) {
+    const connected = !!port && !!writer;
+    $("disconnectBtn").disabled = !port;
+    $("sendGroupBtn").disabled = !connected || !valid;
+  }
+  function validateGroup() {
+    const result = calculateOutputCode();
+    if (result.valid) {
+      $("hexOutput").value = result.code;
+      $("validation").textContent = `Ratio = ${result.ratio.toFixed(8)} · Transmitted value = ${result.code}`;
+      $("validation").style.color = "#176437";
+    } else {
+      $("hexOutput").value = "";
+      $("validation").textContent = "Enter a positive reference voltage and an output voltage from zero through the reference voltage.";
+      $("validation").style.color = "#982c25";
+    }
+    updatePwmCounts();
+    updateButtons(result.valid);
+  }
+  function validateHexInput() {
+    const result = calculateVoltageFromHex();
+    if (result.valid) {
+      $("hexOutput").value = result.code;
+      $("outputVoltage").value = String(Number(result.voltage.toPrecision(10)));
+      $("validation").textContent = `Hexadecimal value = ${result.code} · Ratio = ${result.ratio.toFixed(8)} · Output voltage = ${result.voltage.toPrecision(10)} V`;
+      $("validation").style.color = "#176437";
+    } else {
+      $("validation").textContent = !referenceIsValid()
+        ? "Enter a positive reference voltage."
+        : "Enter exactly four hexadecimal characters (0000–FFFF).";
+      $("validation").style.color = "#982c25";
+    }
+    updatePwmCounts();
+    updateButtons(result.valid);
+  }
+  function validateReference() {
+    if (editMode === "hex") validateHexInput();
+    else validateGroup();
+  }
+  function byteHex(b) { return "0x" + b.toString(16).padStart(2, "0").toUpperCase(); }
+
+  function showSyncError(summary, detail) {
+    const panel = $("receiveDiagnostics");
+    panel.classList.add("sync-error-mode");
+    $("responseStatus").textContent = summary;
+    $("syncErrorDetail").textContent = detail;
+    log(`SYNC ERROR: ${summary}. ${detail}`);
+  }
+
+  function describeBytes(bytes) {
+    return bytes.map(b => b >= 32 && b <= 126 ? String.fromCharCode(b) : byteHex(b)).join(" ");
+  }
+
+  async function startConnection() {
+    if (!("serial" in navigator)) {
+      alert("Web Serial is not supported here. Open this file in current Chrome or Edge, preferably from localhost or HTTPS.");
+      return;
+    }
+    $("identificationDialog").showModal();
+  }
+
+  async function selectByUsbId() {
+    $("identificationDialog").close();
+    try {
+      const authorized = await navigator.serial.getPorts();
+      if (authorized.length > 0) {
+        const select = $("authorizedPortSelect");
+        select.innerHTML = "";
+        authorized.forEach((p, i) => {
+          const info = p.getInfo();
+          const option = document.createElement("option");
+          option.value = String(i);
+          option.textContent = `Adapter ${i + 1} · USB VID ${info.usbVendorId ?? "?"} · PID ${info.usbProductId ?? "?"}`;
+          select.appendChild(option);
+        });
+        window.authorizedSerialPorts = authorized;
+        $("portDialog").showModal();
+        log(`${authorized.length} previously authorized serial adapter(s) found; selection by USB identifiers.`);
+      } else {
+        log("No previously authorized adapters are available for USB-ID selection. Choose Adapter name / COM port to authorize an adapter first.");
+        alert("No adapters are available for USB vendor / product ID selection. Choose “Adapter name / COM port” and select your adapter, then try USB vendor / product ID again.");
+      }
+    } catch (e) {
+      log("Could not list authorized adapters: " + e.message);
+    }
+  }
+
+  async function selectByAdapterName() {
+    $("identificationDialog").close();
+    await chooseAnotherPort();
+  }
+
+  async function chooseAnotherPort() {
+    try {
+      const selected = await navigator.serial.requestPort();
+      $("portDialog").close();
+      await connect(selected);
+    } catch (e) {
+      if (e.name !== "NotFoundError") log("Port selection failed: " + e.message);
+    }
+  }
+
+  async function connect(selectedPort) {
+    if (port) await disconnect();
+    port = selectedPort;
+    try {
+      await port.open({
+        baudRate: 2400,
+        dataBits: 8,
+        stopBits: 2,
+        parity: "none",
+        flowControl: "none",
+        bufferSize: 256
+      });
+      writer = port.writable.getWriter();
+      keepReading = true;
+      setStatus("Connected · 2400 8N2", "ok");
+      const info = port.getInfo();
+      log(`Connected. Serial settings: 2400 baud, 8N2, no flow control. USB VID=${info.usbVendorId ?? "?"}, PID=${info.usbProductId ?? "?"}.`);
+      log("RX diagnostics active; each byte delivered by Web Serial will be logged.");
+      updateButtons();
+      readTask = readLoop();
+    } catch (e) {
+      log("Could not open port: " + e.message);
+      setStatus("Connection failed", "bad");
+      try { await port.close(); } catch (_) {}
+      port = null; writer = null;
+      updateButtons();
+    }
+  }
+
+  async function readLoop() {
+    // Web Serial can error the current readable stream on a BREAK, framing
+    // error, or overrun. Release that reader and reacquire the port's next
+    // readable stream instead of letting one receive error end RX forever.
+    while (keepReading && port) {
+      const readable = port.readable;
+      if (!readable) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        continue;
+      }
+
+      reader = readable.getReader();
+      let streamEnded = false;
+      try {
+        while (keepReading) {
+          const { value, done } = await reader.read();
+          if (done) {
+            streamEnded = true;
+            break;
+          }
+          if (value) consumeBytes(value);
+        }
+      } catch (e) {
+        if (keepReading) {
+          const discarded = describeBytes(rxPending);
+          rxPending = [];
+          $("partial").textContent = discarded ? `Discarded: ${discarded}` : "(none)";
+          if (responseTimer) clearTimeout(responseTimer);
+          responseTimer = null;
+          pendingExpected = null;
+          pendingTxAt = null;
+          showSyncError("SERIAL RECEIVE ERROR — recovery attempted",
+            `${e.message}. ${discarded ? `Partial data discarded: ${discarded}. ` : ""}The browser reported a serial stream error; this may be associated with a framing error, BREAK, or overrun. The browser does not identify a missing stop bit specifically. Reception will be resumed if the port exposes a new readable stream.`);
+          log("Receive stream error: " + e.message + " — attempting to resume reception.");
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (_) {}
+        reader = null;
+      }
+
+      if (!keepReading || !port) break;
+
+      // Give Web Serial a moment to expose a replacement stream after an
+      // errored reader has been released. Avoid a tight retry loop.
+      await new Promise(resolve => setTimeout(resolve, streamEnded ? 10 : 50));
+    }
+    if (keepReading && port) {
+      log("Receive loop stopped: no readable stream is currently available.");
+    }
+  }
+
+  function consumeBytes(bytes) {
+    log(`RX CHUNK: ${bytes.length} byte${bytes.length === 1 ? "" : "s"}`);
+    for (const b of bytes) {
+      const now = performance.now();
+      rxByteCount++;
+      lastByteAt = now;
+      $("diagBytes").textContent = rxByteCount;
+      $("lastByte").textContent = new Date().toLocaleTimeString();
+      log(`RX ${byteHex(b)}${b >= 32 && b <= 126 ? " ('" + String.fromCharCode(b) + "')" : ""}`);
+
+      // ASCII NAK is a one-byte negative acknowledgement, not part of a
+      // four-character echo. Discard any incomplete group preceding it.
+      if (b === 0x15) {
+        if (rxPending.length) {
+          const discarded = describeBytes(rxPending);
+          log(`Discarding partial RX group (${rxPending.length} byte${rxPending.length === 1 ? "" : "s"}) before NAK: ${discarded}.`);
+          rxPending = [];
+          showSyncError("SYNC ERROR — recovered", `A NAK arrived after an incomplete receive group. Discarded partial data: ${discarded}. Receive buffer cleared; ready for the next command.`);
+        }
+        $("partial").textContent = "(none)";
+        $("lastSequence").textContent = "NAK (0x15)";
+        if (!$("receiveDiagnostics").classList.contains("sync-error-mode")) {
+          $("responseStatus").textContent = "NAK received";
+        }
+        log("RX NAK (0x15): target rejected or timed out the four-character hexadecimal group.");
+        if (responseTimer) clearTimeout(responseTimer);
+        responseTimer = null;
+        pendingExpected = null;
+        pendingTxAt = null;
+        continue;
+      }
+
+      // The protocol permits only ASCII hexadecimal characters in an echo.
+      // Treat spaces and all other bytes as receive errors, never as group data.
+      const isHexAscii = (b >= 0x30 && b <= 0x39) ||
+                         (b >= 0x41 && b <= 0x46) ||
+                         (b >= 0x61 && b <= 0x66);
+      if (!isHexAscii) {
+        const discarded = describeBytes(rxPending);
+        const expected = pendingExpected;
+        rxPending = [];
+        if (responseTimer) clearTimeout(responseTimer);
+        responseTimer = null;
+        pendingExpected = null;
+        pendingTxAt = null;
+        $("partial").textContent = discarded ? `Discarded: ${discarded}` : "(none)";
+        const printable = b >= 32 && b <= 126 ? ` ('${String.fromCharCode(b)}')` : "";
+        const context = expected ? `Expected response: ${expected}. ` : "";
+        showSyncError("RECEIVE ERROR — invalid character",
+          `${context}Received ${byteHex(b)}${printable}, which is not hexadecimal or NAK. ${discarded ? `Partial data discarded: ${discarded}. ` : ""}Receive buffer cleared; ready for the next command. This may indicate corrupted data or a framing/BREAK condition; a missing stop bit cannot be confirmed from the byte stream.`);
+        log(`Invalid RX byte ${byteHex(b)}${printable}; partial data ${discarded || "(none)"} discarded. Parser reset.`);
+        continue;
+      }
+
+      rxPending.push(b);
+      $("partial").textContent = rxPending.map(x =>
+        x >= 32 && x <= 126 ? String.fromCharCode(x) : byteHex(x)
+      ).join(" ") || "(none)";
+
+      if (rxPending.length === 4) {
+        const group = rxPending.map(x =>
+          (x >= 32 && x <= 126) ? String.fromCharCode(x) : "\\uFFFD"
+        ).join("");
+        const interval = lastGroupAt === null ? null : now - lastGroupAt;
+        $("lastSequence").textContent = group;
+        groupCount++;
+        $("diagGroups").textContent = groupCount;
+        $("groupInterval").textContent = interval === null ? "First group" : `${(interval / 1000).toFixed(3)} s`;
+        log(`RX GROUP ${groupCount}: ${group}${interval === null ? "" : ` (interval ${(interval / 1000).toFixed(3)} s)`}`);
+        if (pendingExpected !== null) {
+          const elapsed = pendingTxAt === null ? NaN : now - pendingTxAt;
+          const match = group === pendingExpected;
+          if (match) {
+            // A complete, matching echo confirms that reception is synchronized
+            // again. Restore the normal diagnostics layout; the earlier error
+            // remains in the activity log for later inspection.
+            $("receiveDiagnostics").classList.remove("sync-error-mode");
+            $("syncErrorDetail").textContent = "";
+            $("responseStatus").textContent = `MATCH · ${elapsed.toFixed(1)} ms`;
+            log("Valid matching response received; normal diagnostics display restored.");
+          } else {
+            showSyncError("SYNC ERROR — recovered", `Expected: ${pendingExpected}. Received: ${group}. The four-byte group was consumed and the receive parser is ready for the next response.`);
+          }
+          log(`TX/RX comparison: expected ${JSON.stringify(pendingExpected)}, received ${JSON.stringify(group)} — ${match ? "MATCH" : "MISMATCH"}; ${elapsed.toFixed(1)} ms from TX.`);
+          pendingExpected = null;
+          pendingTxAt = null;
+          if (responseTimer) clearTimeout(responseTimer);
+          responseTimer = null;
+        }
+        lastGroupAt = now;
+        rxPending = [];
+        $("partial").textContent = "(none)";
+      }
+    }
+  }
+
+  async function inspectTransmitPath(stage) {
+    const writable = port ? port.writable : null;
+    log(`TX DIAGNOSTIC (${stage}): port=${!!port}, port.writable=${!!writable}, writable.locked=${writable ? writable.locked : "n/a"}, writer=${!!writer}${writer ? `, writer.desiredSize=${writer.desiredSize}` : ""}.`);
+    if (!writer) return false;
+
+    // writer.ready is a promise: fulfillment means the stream is ready to
+    // accept more data; rejection indicates that the writable stream failed.
+    let readyResult = "pending >500 ms";
+    try {
+      await Promise.race([
+        writer.ready.then(() => { readyResult = "ready fulfilled"; })
+                    .catch(e => { readyResult = `ready rejected: ${e.message}`; }),
+        new Promise(resolve => setTimeout(resolve, 500))
+      ]);
+    } catch (e) {
+      readyResult = `ready check failed: ${e.message}`;
+    }
+    log(`TX DIAGNOSTIC (${stage}): writer.ready ${readyResult}; desiredSize=${writer.desiredSize}.`);
+    return readyResult === "ready fulfilled" && writer.desiredSize !== null;
+  }
+
+  async function reacquireWriterIfNeeded() {
+    if (!port || !port.writable) {
+      log("TX RECOVERY: port or writable stream is unavailable; cannot acquire a writer.");
+      return false;
+    }
+    const healthy = await inspectTransmitPath("before send");
+    if (healthy) return true;
+
+    log("TX RECOVERY: existing writer is not ready; attempting to replace the writer without closing the serial port.");
+    if (writer) {
+      try { writer.releaseLock(); log("TX RECOVERY: released previous writer lock."); }
+      catch (e) { log("TX RECOVERY: could not release previous writer: " + e.message); }
+      writer = null;
+    }
+    try {
+      if (port.writable.locked) {
+        log("TX RECOVERY: writable stream remains locked; a new writer cannot be acquired yet.");
+        updateButtons();
+        return false;
+      }
+      writer = port.writable.getWriter();
+      log("TX RECOVERY: acquired a new writer from the existing port.");
+      const healthyNow = await inspectTransmitPath("replacement writer");
+      updateButtons();
+      return healthyNow;
+    } catch (e) {
+      log("TX RECOVERY: failed to acquire replacement writer: " + e.message);
+      writer = null;
+      updateButtons();
+      return false;
+    }
+  }
+
+  async function sendBytes(text, label) {
+    if (!port) {
+      log("Send ignored: no serial port connected.");
+      return;
+    }
+    if (!await reacquireWriterIfNeeded()) {
+      log("TX ABORTED: no ready writable stream; no bytes were sent.");
+      return;
+    }
+    const bytes = new TextEncoder().encode(text);
+    try {
+      if (bytes.length === 4) {
+        if (responseTimer) clearTimeout(responseTimer);
+        pendingExpected = text;
+        pendingTxAt = performance.now();
+        if (!$("receiveDiagnostics").classList.contains("sync-error-mode")) {
+          $("responseStatus").textContent = "Waiting for 4-byte response…";
+        }
+        responseTimer = setTimeout(() => {
+          if (pendingExpected !== null) {
+            log(`RESPONSE TIMEOUT: neither a matching four-byte echo nor a one-byte NAK (0x15) arrived within 1.5 seconds.`);
+            if (rxPending.length) {
+              const discarded = describeBytes(rxPending);
+              const expected = pendingExpected;
+              rxPending = [];
+              $("partial").textContent = "(none)";
+              showSyncError("SYNC ERROR — recovered", `Expected: ${expected}. Timed out with incomplete data: ${discarded}. Partial receive buffer cleared; ready for the next command.`);
+            } else if (!$("receiveDiagnostics").classList.contains("sync-error-mode")) {
+              $("responseStatus").textContent = "TIMEOUT · no response";
+            }
+            pendingExpected = null;
+            pendingTxAt = null;
+            responseTimer = null;
+          }
+        }, 1500);
+      }
+      log(`TX WRITE START: ${bytes.length} byte(s) to Web Serial writer.`);
+      await writer.write(bytes);
+      log(`TX WRITE COMPLETED: ${label}: ${JSON.stringify(text)} (${[...bytes].map(byteHex).join(" ")}). Web Serial accepted the write; this does not verify electrical activity at the adapter TX pin.`);
+      await inspectTransmitPath("after write");
+    } catch (e) {
+      log("TX WRITE FAILED: " + e.message);
+      log(`TX FAILURE STATE: port=${!!port}, port.writable=${!!(port && port.writable)}, writable.locked=${port && port.writable ? port.writable.locked : "n/a"}, writer=${!!writer}${writer ? `, writer.desiredSize=${writer.desiredSize}` : ""}.`);
+      if (writer) {
+        try { await writer.closed; }
+        catch (closedError) { log("TX WRITER CLOSED/ERRORED: " + closedError.message); }
+      }
+    }
+  }
+
+  async function disconnect() {
+    keepReading = false;
+    if (reader) {
+      try { await reader.cancel(); } catch (_) {}
+    }
+    if (readTask) {
+      try { await readTask; } catch (_) {}
+      readTask = null;
+    }
+    if (writer) {
+      try { writer.releaseLock(); } catch (_) {}
+      writer = null;
+    }
+    if (port) {
+      try { await port.close(); } catch (e) { log("Port close: " + e.message); }
+      port = null;
+    }
+    setStatus("Not connected");
+    updateButtons();
+    log("Disconnected.");
+  }
+
+  $("connectBtn").addEventListener("click", startConnection);
+  $("byAdapterBtn").addEventListener("click", selectByAdapterName);
+  $("byUsbBtn").addEventListener("click", selectByUsbId);
+  $("cancelIdentificationBtn").addEventListener("click", () => $("identificationDialog").close());
+  $("connectSelectedBtn").addEventListener("click", async () => {
+    const ports = window.authorizedSerialPorts || [];
+    const selected = ports[Number($("authorizedPortSelect").value)];
+    if (selected) {
+      $("portDialog").close();
+      await connect(selected);
+    }
+  });
+  $("chooseAnotherBtn").addEventListener("click", chooseAnotherPort);
+  $("cancelPortBtn").addEventListener("click", () => $("portDialog").close());
+  $("disconnectBtn").addEventListener("click", disconnect);
+  $("sendGroupBtn").addEventListener("click", () => {
+    const result = editMode === "hex" ? calculateVoltageFromHex() : calculateOutputCode();
+    if (result.valid) sendBytes(result.code, "four-character hexadecimal group");
+  });
+  $("referenceVoltage").addEventListener("input", validateReference);
+  $("outputVoltage").addEventListener("input", () => {
+    editMode = "voltage";
+    validateGroup();
+  });
+  $("hexOutput").addEventListener("input", () => {
+    editMode = "hex";
+    validateHexInput();
+  });
+  $("clearLogBtn").addEventListener("click", () => { logEl.textContent = ""; });
+  $("resetDiagBtn").addEventListener("click", () => {
+    rxByteCount = 0; groupCount = 0; rxPending = [];
+    lastByteAt = null; lastGroupAt = null;
+    if (responseTimer) clearTimeout(responseTimer);
+    responseTimer = null; pendingExpected = null; pendingTxAt = null;
+    $("diagBytes").textContent = "0";
+    $("diagGroups").textContent = "0";
+    $("partial").textContent = "(none)";
+    $("lastByte").textContent = "Never";
+    $("groupInterval").textContent = "—";
+    $("responseStatus").textContent = "No test yet";
+    $("syncErrorDetail").textContent = "";
+    $("receiveDiagnostics").classList.remove("sync-error-mode");
+    $("lastSequence").textContent = "—";
+    log("Diagnostics reset.");
+  });
+
+  updatePwmCounts();
+
+  if ("serial" in navigator) {
+    navigator.serial.addEventListener("disconnect", event => {
+      if (port === event.target) {
+        log("Serial device disconnected.");
+        port = null; writer = null; keepReading = false;
+        setStatus("Device disconnected", "bad");
+        updateButtons();
+      }
+    });
+  }
+  validateGroup();
+})();
+</script>
+</body>
+</html>
